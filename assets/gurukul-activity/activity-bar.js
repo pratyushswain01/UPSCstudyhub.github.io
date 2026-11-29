@@ -6,7 +6,7 @@ import { auth, watchUser } from "/auth/firebase-auth.js";
   if (window.__GURUKUL_ACTIVITY_BAR__) return;
   window.__GURUKUL_ACTIVITY_BAR__ = true;
 const ACTIVITY_API = "https://upscgurukul-activity-api.pratyushkumarswain2005.workers.dev";
-  const HEARTBEAT_MS = 30000, IDLE_MS = 120000;
+  const HEARTBEAT_MS = 10000, IDLE_MS = 120000;
   const DAILY_GOAL_SECONDS = 2 * 60 * 60;
   let user=null, callActivity=null, sessionId=null, tracking=false, starting=false;
   let requestQueue=Promise.resolve(), resuming=false;
@@ -20,6 +20,13 @@ const ACTIVITY_API = "https://upscgurukul-activity-api.pratyushkumarswain2005.wo
   const liveExtra = () => tracking && document.visibilityState==="visible" && Date.now()-lastInteraction<IDLE_MS ? Math.max(0,Math.floor((Date.now()-lastSyncAt)/1000)) : 0;
   const todaySeconds = () => todayBase + liveExtra();
   const pageInfo = () => ({pagePath:location.pathname.slice(0,240),pageTitle:(document.title||"UPSC Gurukul").slice(0,120)});
+  function makeSessionId(){
+    if(typeof crypto!=="undefined"&&typeof crypto.randomUUID==="function")return crypto.randomUUID().replace(/-/g,"");
+    const bytes=new Uint8Array(16);
+    if(typeof crypto!=="undefined"&&typeof crypto.getRandomValues==="function")crypto.getRandomValues(bytes);
+    else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
+    return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+  }
 
   function isRecoveryPage(){
     return /recovery|study-material|materials|geography|ncert|notes|reader|pdf|preplibrary|library|current-affairs|revision|mapping/i.test(location.pathname);
@@ -202,9 +209,11 @@ const ACTIVITY_API = "https://upscgurukul-activity-api.pratyushkumarswain2005.wo
   async function beginSession(){
     if(!user||tracking||starting||sessionId||document.visibilityState!=="visible"||Date.now()-lastInteraction>=IDLE_MS)return;
     starting=true;
-    const requestUser=user,newSessionId=crypto.randomUUID().replace(/-/g,"");
-    sessionId=newSessionId;sessionBase=0;
+    const requestUser=user;
+    let newSessionId=null;
     try{
+      newSessionId=makeSessionId();
+      sessionId=newSessionId;sessionBase=0;
       const data=await send("start",newSessionId,requestUser);
       if(data&&user===requestUser&&sessionId===newSessionId){
         tracking=true;lastSyncAt=Date.now();updateBar();
@@ -249,6 +258,7 @@ const ACTIVITY_API = "https://upscgurukul-activity-api.pratyushkumarswain2005.wo
       else resumeTracking();
     });
     window.addEventListener("focus",resumeTracking);
+    window.addEventListener("pageshow",()=>{if(document.visibilityState==="visible")resumeTracking();});
     window.addEventListener("pagehide",endSession);
   }
   async function boot(){
