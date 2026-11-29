@@ -1,0 +1,90 @@
+name: Sync Gurukul activity banner across all pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/sync-activity-banner.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-gurukul-activity-banner
+  cancel-in-progress: false
+
+jobs:
+  inject-banner:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Add activity banner to every published HTML page
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path(".")
+          excluded = {".git", ".github", "node_modules"}
+          backup_names = {".gurukul-mitra-backups", "backup", "backups", "legal-backup", "legal-pages-backup"}
+          script = '<script type="module" src="/assets/gurukul-activity/activity-bar.js?v=timer-global-20261129"></script>'
+          changed = []
+          skipped = []
+
+          for path in root.rglob("*.html"):
+              rel = path.relative_to(root)
+              parts = set(rel.parts)
+              if parts & excluded or parts & backup_names:
+                  skipped.append(str(rel))
+                  continue
+              if any("backup" in part.lower() for part in rel.parts):
+                  skipped.append(str(rel))
+                  continue
+
+              try:
+                  html = path.read_text(encoding="utf-8")
+              except UnicodeDecodeError:
+                  skipped.append(str(rel))
+                  continue
+
+              original = html
+              if "gurukul-activity/activity-bar.js" in html:
+                  html = re.sub(
+                      r'(/assets/gurukul-activity/activity-bar\.js)(?:\?v=[^"\\s\']*)?',
+                      r'\1?v=timer-global-20261129',
+                      html
+                  )
+              else:
+                  match = re.search(r'</body\s*>', html, flags=re.I)
+                  if match:
+                      html = html[:match.start()] + script + "\\n" + html[match.start():]
+                  else:
+                      html = html.rstrip() + "\\n" + script + "\\n"
+
+              if html != original:
+                  path.write_text(html, encoding="utf-8")
+                  changed.append(str(rel))
+
+          print(f"Updated {len(changed)} HTML pages.")
+          print(f"Skipped {len(skipped)} backup/hidden pages.")
+          print("\\n".join(changed))
+          PY
+
+      - name: Commit and push the synchronized pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- '*.html'
+          if git diff --cached --quiet; then
+            echo "All published HTML pages already include the current activity banner."
+          else
+            git commit -m "Add Gurukul activity banner to every published page"
+            git push origin main
+          fi
