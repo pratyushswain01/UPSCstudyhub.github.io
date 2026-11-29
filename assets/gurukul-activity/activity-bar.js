@@ -121,7 +121,7 @@ const ACTIVITY_API = "https://upscgurukul-activity-api.pratyushkumarswain2005.wo
     document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!modal.hidden)closeModal();});
   }
   function openModal(){
-    if(!user)return; ensureModal(); modal.hidden=false; modal.setAttribute("aria-hidden","false");
+    if(!user){location.href="/homeUPSChub.html";return;} ensureModal(); modal.hidden=false; modal.setAttribute("aria-hidden","false");
     root.querySelector(".ga-trigger").setAttribute("aria-expanded","true");
     document.body.classList.add("ga-modal-open"); renderSummary(); loadSummary(); modal.querySelector(".ga-close").focus();
   }
@@ -232,7 +232,7 @@ const ACTIVITY_API = "https://upscgurukul-activity-api.pratyushkumarswain2005.wo
   }
   function interaction(){lastInteraction=Date.now();if(user&&!tracking&&document.visibilityState==="visible")beginSession();}
   function updateBar(){
-    if(!root)return;const t=root.querySelector("[data-ga-time]");if(t)t.textContent="Today "+fmt(todaySeconds());
+    if(!root)return;const t=root.querySelector("[data-ga-time]");if(t)t.textContent=user?"Today "+fmt(todaySeconds()):"Sign in to track activity";
     const streak=summary?.streak||{},goal=Number(streak.goalSeconds)||DAILY_GOAL_SECONDS,today=todaySeconds(),done=today>=goal;
     const current=(streak.current||0)+(done&&!streak.todayCompleted?1:0);
     const streakNode=root.querySelector("[data-ga-bar-streak]");if(streakNode)streakNode.textContent=current+" day"+(current===1?"":"s")+" streak";
@@ -278,8 +278,8 @@ const ACTIVITY_API = "https://upscgurukul-activity-api.pratyushkumarswain2005.wo
         user=nextUser;
         if(!user){
           tracking=false;sessionId=null;
-          if(root){root.hidden=true;const adminLink=root.querySelector(".ga-admin-check");if(adminLink)adminLink.hidden=true;}
-          closeModal();return;
+          if(root){root.hidden=false;const adminLink=root.querySelector(".ga-admin-check");if(adminLink)adminLink.hidden=true;}
+          updateBar();closeModal();return;
         }
         if(root){root.hidden=false;const isAdmin=["W0IMog3J0wca3KOYjNqnOxCSxhJ3","t7ogzAcEJeO0UD8x3OkWzGiA3OF2"].includes(user.uid);const adminLink=root.querySelector(".ga-admin-check");if(adminLink)adminLink.hidden=!isAdmin;const modalAdminLink=modal?.querySelector(".ga-admin-check-modal");if(modalAdminLink)modalAdminLink.hidden=!isAdmin;}
         lastInteraction=Date.now();await loadSummary();await beginSession();
