@@ -57,16 +57,16 @@ jobs:
               original = html
               if "gurukul-activity/activity-bar.js" in html:
                   html = re.sub(
-                      r'(/assets/gurukul-activity/activity-bar\.js)(?:\?v=[^"\\s\']*)?',
+                      r'(/assets/gurukul-activity/activity-bar\.js)(?:\?v=[^"\s']*)?',
                       r'\1?v=timer-global-20261129',
                       html
                   )
               else:
                   match = re.search(r'</body\s*>', html, flags=re.I)
                   if match:
-                      html = html[:match.start()] + script + "\\n" + html[match.start():]
+                      html = html[:match.start()] + script + "\n" + html[match.start():]
                   else:
-                      html = html.rstrip() + "\\n" + script + "\\n"
+                      html = html.rstrip() + "\n" + script + "\n"
 
               if html != original:
                   path.write_text(html, encoding="utf-8")
@@ -74,7 +74,7 @@ jobs:
 
           print(f"Updated {len(changed)} HTML pages.")
           print(f"Skipped {len(skipped)} backup/hidden pages.")
-          print("\\n".join(changed))
+          print("\n".join(changed))
           PY
 
       - name: Commit and push the synchronized pages
