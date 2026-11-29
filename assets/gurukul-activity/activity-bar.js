@@ -183,8 +183,12 @@ const ACTIVITY_API = "https://upscgurukul-activity-api.pratyushkumarswain2005.wo
       try{
         const data=(await callActivity(payload,requestUser)).data||{};
         if(user===requestUser){
-          if(typeof data.todaySeconds==="number")todayBase=data.todaySeconds;
-          if(typeof data.sessionSeconds==="number"&&sessionId===targetSessionId)sessionBase=data.sessionSeconds;
+          // Never let a delayed/stale server response move the visible clock backwards.
+          // Capture the locally displayed total before applying the server snapshot.
+          const locallyDisplayed=todaySeconds();
+          if(typeof data.todaySeconds==="number")todayBase=Math.max(locallyDisplayed,Number(data.todaySeconds)||0);
+          else todayBase=locallyDisplayed;
+          if(typeof data.sessionSeconds==="number"&&sessionId===targetSessionId)sessionBase=Math.max(sessionBase,Number(data.sessionSeconds)||0);
           if(data.discipline)renderDiscipline(data.discipline);
           lastSyncAt=Date.now();
           if(data.sessionClosed&&sessionId===targetSessionId){tracking=false;sessionId=null;}
@@ -228,7 +232,11 @@ const ACTIVITY_API = "https://upscgurukul-activity-api.pratyushkumarswain2005.wo
     const eligible=document.visibilityState==="visible"&&Date.now()-lastInteraction<IDLE_MS;
     if(!eligible){await endSession();return;}
     if(!tracking){await beginSession();return;}
-    await send("heartbeat",sessionId,user);
+    const heartbeatSession=sessionId;
+    const result=await send("heartbeat",heartbeatSession,user);
+    // If the server no longer has this session, immediately create a fresh one.
+    // The local clock is preserved by send() while the new session is established.
+    if(result?.sessionClosed&&user&&document.visibilityState==="visible")await beginSession();
   }
   function interaction(){lastInteraction=Date.now();if(user&&!tracking&&document.visibilityState==="visible")beginSession();}
   function updateBar(){
