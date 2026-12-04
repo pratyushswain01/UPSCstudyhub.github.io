@@ -120,8 +120,8 @@ function scheduleSave(){if(!currentUser||!cloudReady){setSync("Saved on this dev
 async function saveCloud(){
  if(!currentUser||!cloudReady)return;
  try{
-  const ref=doc(db,"users",currentUser.uid,"preparation","roadmap");
-  await setDoc(ref,{profile,completedTaskIds:[...completed],updatedAt:serverTimestamp(),schemaVersion:1},{merge:true});
+  const ref=doc(db,"users",currentUser.uid,"progress","main");
+  await setDoc(ref,{roadmapProfile:profile,roadmapTaskIds:[...completed],roadmapUpdatedAt:serverTimestamp(),roadmapSchemaVersion:1},{merge:true});
   setSync("Synced to your UPSC Gurukul account");
  }catch(error){console.error("[Roadmap] Firestore save failed:",error);setSync("Saved on this device. Cloud sync needs a Firestore permission check.");}
 }
@@ -133,7 +133,7 @@ async function loadCloud(user){
   const ref=doc(db,"users",user.uid,"preparation","roadmap");const snap=await getDoc(ref);
   const local=readLocal();
   if(snap.exists()){
-   const data=snap.data();profile=data.profile||{};completed=new Set(data.completedTaskIds||[]);
+   const data=snap.data();profile=data.roadmapProfile||{};completed=new Set(data.roadmapTaskIds||[]);
   }else{profile=local.profile||{};completed=new Set(local.completed||[])}
   fillProfile(profile);writeLocal();cloudReady=true;setSync("Synced to your UPSC Gurukul account");
  }catch(error){
