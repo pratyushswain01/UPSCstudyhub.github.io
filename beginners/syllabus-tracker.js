@@ -1,8 +1,3 @@
-import { auth, authReady, onAuthStateChanged } from "/auth/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-
-const db = getFirestore(getApp());
 const LOCAL_KEY = "ug-beginners-syllabus-v1";
 const papers = [
  {id:"prelims-gs",title:"Prelims · General Studies Paper I",kind:"Merit for screening",topics:[
@@ -138,9 +133,6 @@ const root = $("syllabusPapers");
 if (!root) throw new Error("Syllabus tracker container not found.");
 let completed = new Set();
 let optional = {subject:"",paperOne:[],paperTwo:[]};
-let user = null;
-let cloudReady = false;
-let saveTimer = null;
 let expanded = new Set(["prelims-gs","prelims-csat"]);
 let filter = "all";
 let query = "";
@@ -204,35 +196,13 @@ function render(){
 }
 function scheduleSave(){
  localWrite();
- if(!user||!cloudReady){setStatus("Saved on this device · Sign in to sync across devices");return}
- clearTimeout(saveTimer);setStatus("Saving to your account…");saveTimer=setTimeout(saveCloud,550);
-}
-async function saveCloud(){
- if(!user||!cloudReady)return;
- try{
-  const ref=doc(db,"users",user.uid,"progress","main");
-  await setDoc(ref,{beginnerSyllabusV1:{completedIds:[...completed],optional,updatedAt:serverTimestamp()}},{merge:true});
-  setStatus("Synced to your UPSC Gurukul account");
- }catch(error){console.error("[Syllabus] Cloud save failed",error);setStatus("Saved on this device · Cloud permission check needed")}
+ setStatus("Saved on this device only · No account data is sent");
 }
 function applyState(data){
  if(!data)return;
  if(Array.isArray(data.completedIds))completed=new Set(data.completedIds);
+ else if(Array.isArray(data.completed))completed=new Set(data.completed);
  if(data.optional&&typeof data.optional==="object")optional={subject:String(data.optional.subject||""),paperOne:Array.isArray(data.optional.paperOne)?data.optional.paperOne:[],paperTwo:Array.isArray(data.optional.paperTwo)?data.optional.paperTwo:[]};
-}
-async function syncUser(nextUser){
- user=nextUser;cloudReady=false;
- if(!user){setStatus("Saved on this device · Sign in to sync across devices");return}
- setStatus("Loading account progress…");
- try{
-  const ref=doc(db,"users",user.uid,"progress","main"),snap=await getDoc(ref);
-  if(snap.exists()&&snap.data().beginnerSyllabusV1)applyState(snap.data().beginnerSyllabusV1);
-  cloudReady=true;localWrite();setStatus("Synced to your UPSC Gurukul account");
- }catch(error){console.warn("[Syllabus] Cloud read unavailable",error);setStatus("Local progress loaded · Cloud permission check needed")}
- if(optional.subject)$("optionalSubject").value=optional.subject;
- $("optionalPaperOne").value=optional.paperOne.join("\n");
- $("optionalPaperTwo").value=optional.paperTwo.join("\n");
- render();
 }
 $("syllabusSearch").addEventListener("input",e=>{query=e.target.value;render()});
 $("syllabusFilter").addEventListener("change",e=>{filter=e.target.value;render()});
@@ -257,11 +227,8 @@ $("saveOptionalTopics").addEventListener("click",()=>{
  optional=next;localWrite();render();scheduleSave();toast("Your optional syllabus has been saved.");
 });
 const local=localRead();applyState(local);if(optional.subject)$("optionalSubject").value=optional.subject;
-$("optionalPaperOne").value=optional.paperOne.join("\n");$("optionalPaperTwo").value=optional.paperTwo.join("\n");
-render();
-authReady.then(()=>onAuthStateChanged(auth,syncUser)).catch(error=>{console.warn("[Syllabus] Auth unavailable",error);setStatus("Saved on this device · Account sync unavailable")});
-window.addEventListener("online",()=>{if(user&&cloudReady)scheduleSave()});
-window.addEventListener("pagehide",()=>{if(saveTimer){clearTimeout(saveTimer);saveCloud()}});
+$("optionalPaperOne").value=optional.paperOne.join("\\n");$("optionalPaperTwo").value=optional.paperTwo.join("\\n");
+render();setStatus("Saved on this device only · No account data is sent");
 function toast(message){
  let el=document.getElementById("syllabusToast");
  if(!el){el=document.createElement("div");el.id="syllabusToast";el.setAttribute("role","status");Object.assign(el.style,{position:"fixed",bottom:"22px",left:"50%",transform:"translateX(-50%)",zIndex:"99",background:"#203b2d",color:"#fff",padding:"11px 17px",borderRadius:"999px",font:"12px DM Sans, sans-serif",boxShadow:"0 8px 28px #0002"});document.body.append(el)}
