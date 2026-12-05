@@ -15,7 +15,7 @@ async function verify(request,admin=false){
  if(h.alg!=="RS256"||!h.kid||c.aud!==PROJECT_ID||c.iss!==ISSUER||typeof c.sub!=="string"||!c.sub||!Number.isFinite(c.exp)||c.exp<=now||!Number.isFinite(c.iat)||c.iat>now+60||!Number.isFinite(c.auth_time)||c.auth_time>now+60)throw Object.assign(Error("Invalid or expired token"),{status:401});
  if(admin&&!ADMIN_UIDS.has(c.sub))throw Object.assign(Error("Admin access required"),{status:403});
  if(!jwks||Date.now()>jwksUntil){const r=await fetch(JWKS_URL);if(!r.ok)throw Error("Firebase signing keys unavailable");jwks=(await r.json()).keys||[];jwksUntil=Date.now()+3600000;}
- let k=jwks.find(x=>x.kid===h.kid);if(!k){jwks=null;return verify(request,admin);}
+ let k=jwks.find(x=>x.kid===h.kid);if(!k){jwks=null;throw Object.assign(Error("Unknown Firebase signing key"),{status:401});}
  const key=await crypto.subtle.importKey("jwk",k,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
  if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,b64(p[2]),new TextEncoder().encode(p[0]+"."+p[1])))throw Object.assign(Error("Invalid token signature"),{status:401});
  return c.sub;
