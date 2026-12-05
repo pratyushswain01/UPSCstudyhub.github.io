@@ -1,4 +1,4 @@
-﻿/**
+/**
  * auth/firebase-auth.js
  * UPSC गुरुकुल — single Firebase project
  * One registration → logged in on website + app (same domain)
@@ -28,7 +28,7 @@ const FB = {
   appId: "1:451692540885:web:b425e85128e5de97c7c35c"
 };
 
-const app = getApps().length ? getApp() : initializeApp(FB);
+const app = getApps().length ? getApp() : initializeApp(FB);\nconst ACCESS_API = "https://upscgurukul-access-control.pratyushkumarswain2005.workers.dev";\nconst ACCESS_CHECK_INTERVAL = 30000;
 export const auth = getAuth(app);
 
 // Keep session across tabs/pages (and app WebView on same domain)
@@ -55,8 +55,52 @@ export {
 export function watchUser(callback) {
   let unsubscribe = () => {};
   let cancelled = false;
+  let interval = null;
+  let checking = false;
+  let lastUid = null;
+  const checkedAt = new Map();
+  async function verifyAccess(user, force = false) {
+    if (!user || cancelled || checking) return;
+    const now = Date.now();
+    if (!force && now - (checkedAt.get(user.uid) || 0) < ACCESS_CHECK_INTERVAL) return;
+    checking = true;
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(ACCESS_API + "/api/access/check", {
+        headers: { Authorization: "Bearer " + token },
+        cache: "no-store"
+      });
+      if (!response.ok) throw new Error("Access status could not be verified");
+      const data = await response.json();
+      checkedAt.set(user.uid, Date.now());
+      if (data.status === "revoked" && auth.currentUser?.uid === user.uid) {
+        await signOut(auth);
+        if (!cancelled) {
+          callback(null);
+          location.replace("/access-revoked.html");
+        }
+      }
+    } catch (error) {
+      // Do not sign users out because of a temporary network outage.
+      console.warn("[UPSC Gurukul access] Status check unavailable; retrying.", error);
+    } finally {
+      checking = false;
+    }
+  }
   authReady.then(() => {
-    if (!cancelled) unsubscribe = onAuthStateChanged(auth, callback);
+    if (cancelled) return;
+    unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (cancelled) return;
+      if (interval) clearInterval(interval);
+      interval = null;
+      lastUid = user?.uid || null;
+      if (!user) { callback(null); return; }
+      await verifyAccess(user, true);
+      if (!cancelled && auth.currentUser?.uid === user.uid) {
+        callback(user);
+        interval = setInterval(() => verifyAccess(auth.currentUser), ACCESS_CHECK_INTERVAL);
+      }
+    });
   }).catch((error) => {
     console.error("[UPSC Gurukul auth] Could not restore authentication state.", error);
     if (!cancelled) callback(null);
@@ -64,6 +108,7 @@ export function watchUser(callback) {
   return () => {
     cancelled = true;
     unsubscribe();
+    if (interval) clearInterval(interval);
   };
 }
 
