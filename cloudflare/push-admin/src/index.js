@@ -18,6 +18,7 @@ async function verify(request){
  let k=jwksCache.find(x=>x.kid===h.kid);if(!k){jwksCache=null;return verify(request);}
  const key=await crypto.subtle.importKey("jwk",k,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
  if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,b64(p[2]),new TextEncoder().encode(p[0]+"."+p[1])))throw Error("Invalid token signature");
+ if(c.email_verified!==true||c.firebase?.sign_in_second_factor!=="totp")throw Object.assign(Error("MFA_REQUIRED: Verify your email and sign in with your authenticator app before using admin tools."),{status:403});
  return c.sub;
 }
 function pem(p){return Uint8Array.from(atob(p.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,"")),c=>c.charCodeAt(0));}
