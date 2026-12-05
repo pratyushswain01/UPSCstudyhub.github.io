@@ -20,7 +20,7 @@ async function verify(request,admin=false){
  if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,b64(p[2]),new TextEncoder().encode(p[0]+"."+p[1])))throw Object.assign(Error("Invalid token signature"),{status:401});
  return c.sub;
 }
-function pem(p){return Uint8Array.from(atob(p.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\\s/g,"")),c=>c.charCodeAt(0));}
+function pem(p){return Uint8Array.from(atob(p.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,"")),c=>c.charCodeAt(0));}
 async function firestoreToken(env){
  if(googleToken&&Date.now()<googleUntil-60000)return googleToken;
  if(!env.FIREBASE_SERVICE_ACCOUNT_JSON)throw Error("Missing FIREBASE_SERVICE_ACCOUNT_JSON Worker secret");
@@ -41,6 +41,20 @@ async function readAccess(env,uid){
  if(!r.ok)throw Error("Could not verify account access status");
  const d=await r.json(),f=d.fields||{};
  return {status:f.status?.stringValue==="revoked"?"revoked":"active",reason:f.reason?.stringValue||"",revokedAt:f.revokedAt?.timestampValue||null};
+}
+async function writeAudit(env,entry){
+ const token=await firestoreToken(env),url="https://firestore.googleapis.com/v1/projects/"+PROJECT_ID+"/databases/(default)/documents/adminAuditLogs";
+ const fields={action:{stringValue:entry.action},targetUid:{stringValue:entry.targetUid},adminUid:{stringValue:entry.adminUid},reason:{stringValue:entry.reason.slice(0,300)},createdAt:{timestampValue:new Date().toISOString()},source:{stringValue:"access-control"}};
+ const r=await fetch(url,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({fields})});
+ if(!r.ok)throw Error("Access change was not recorded in the audit log; operation cancelled");
+ const d=await r.json();return d.name?.split("/").pop()||"";
+}
+async function listAudit(env){
+ const token=await firestoreToken(env),url="https://firestore.googleapis.com/v1/projects/"+PROJECT_ID+"/databases/(default)/documents/adminAuditLogs?pageSize=50&orderBy=createdAt%20desc";
+ const r=await fetch(url,{headers:{Authorization:"Bearer "+token}});
+ if(!r.ok)throw Error("Could not load security audit log");
+ const d=await r.json();
+ return (d.documents||[]).map(x=>{const f=x.fields||{};return {id:x.name?.split("/").pop(),action:f.action?.stringValue||"",targetUid:f.targetUid?.stringValue||"",adminUid:f.adminUid?.stringValue||"",reason:f.reason?.stringValue||"",createdAt:f.createdAt?.timestampValue||""};});
 }
 async function writeAccess(env,uid,status,adminUid,reason){
  const token=await firestoreToken(env),url="https://firestore.googleapis.com/v1/projects/"+PROJECT_ID+"/databases/(default)/documents/accessControl/"+encodeURIComponent(uid);
@@ -69,8 +83,15 @@ export default {async fetch(request,env){
    if(ADMIN_UIDS.has(uid))return json({error:"Administrator accounts cannot be revoked through this panel."},400,origin);
    if(!["revoke","restore","status"].includes(action))return json({error:"Invalid action."},400,origin);
    if(action==="status")return json({ok:true,...await readAccess(env,uid)},200,origin);
-   const result=await writeAccess(env,uid,action==="revoke"?"revoked":"active",adminUid,String(body.reason||""));
-   return json({ok:true,...result},200,origin);
+   const nextStatus=action==="revoke"?"revoked":"active";
+   const reason=String(body.reason||"");
+   const auditId=await writeAudit(env,{action,targetUid:uid,adminUid,reason});
+   const result=await writeAccess(env,uid,nextStatus,adminUid,reason);
+   return json({ok:true,...result,auditId},200,origin);
+  }
+  if(request.method==="GET"&&url.pathname==="/api/admin/audit"){
+   await verify(request,true);
+   return json({ok:true,events:await listAudit(env)},200,origin);
   }
   return json({error:"Not found"},404,origin);
  }catch(e){return json({error:e.message||"Access-control service error"},e.status||500,origin);}
