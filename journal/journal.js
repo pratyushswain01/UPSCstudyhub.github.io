@@ -93,7 +93,7 @@ function renderStats(){
   $("moodBreakdown").innerHTML=sorted.length?sorted.map(([m,n])=>`<div class="mood-line"><span>${MOOD_EMOJI[m]} ${m}</span><div class="bar"><i style="width:${Math.round(n/monthly.length*100)}%"></i></div><b>${n}</b></div>`).join(""):"No mood data yet.";
   $("consistencyText").textContent=state.entries.size?`You have saved ${state.entries.size} ${state.entries.size===1?"entry":"entries"} so far. Your current streak is ${streak} ${streak===1?"day":"days"}. Keep showing up for yourself, one day at a time.`:"Save your first entry to begin your journal journey.";
 }
-function switchTab(tab){
+function switchTab(tab){\n  if(tab==="articles")renderArticles();
   state.activeTab=tab;document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id===`view-${tab}`));
   if(tab==="entries")renderEntries($("searchInput").value);if(tab==="insights")renderStats();
 }
@@ -127,7 +127,7 @@ setup();
 $("todayDate").textContent=prettyDate(state.selectedDate);
 watchUser(async user=>{
   if(!user){$("authGate").classList.remove("hidden");return;}
-  state.user=user;$("authGate").classList.add("hidden");
+  state.user=user;$("authGate").classList.add("hidden");loadArticleProgress();renderArticles();
   $("userChip").textContent=(user.displayName||user.email||"UG").trim().slice(0,2).toUpperCase();
   await refreshEntries();await loadEntry(state.selectedDate);
 });
