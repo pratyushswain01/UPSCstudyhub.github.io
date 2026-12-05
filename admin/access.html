@@ -14,7 +14,7 @@
 <div id="result" class="result" role="status" aria-live="polite">No action performed.</div>
 <div class="warning"><strong>Important:</strong> Revocation is enforced by the shared website authentication module after the access-control Worker is deployed. Existing sessions are rechecked every 30 seconds. This does not delete the Firebase account or its Firestore learning data.</div>
 <p class="hint">Only the two administrator UIDs configured in the Worker can use this page. Never share a student's password or Firebase service-account key.</p>
-</section></main>
+<section class="panel" style="margin-top:18px"><h2 style="margin:0 0 6px;font-size:17px">Security audit log</h2><p class="hint">Recent access changes recorded by the server. Only administrators can read this log.</p><button class="btn" id="loadAudit" type="button">Load recent events</button><div id="audit" class="result" style="margin-top:12px">Audit events have not been loaded.</div></section></section></main>
 <script type="module">
 import {watchUser} from "/auth/firebase-auth.js";
 const API="https://upscgurukul-access-control.pratyushkumarswain2005.workers.dev";
@@ -24,4 +24,5 @@ async function call(action){if(!user)throw Error("Administrator session is not a
 async function run(action){if(busy)return;busy=true;["check","revoke","restore"].forEach(id=>$(id).disabled=true);show("Processing securely…");try{const d=await call(action);show(action==="status"?"Account status: "+d.status:action==="revoke"?"Access revoked for UID "+d.uid+".":"Access restored for UID "+d.uid+".","success");}catch(e){show(e.message,"error");}finally{busy=false;["check","revoke","restore"].forEach(id=>$(id).disabled=false);}}
 watchUser(u=>{user=u;if(!u){$("authState").textContent="Sign in with an administrator account.";return;}$("authState").textContent="Signed in. The Worker independently verifies admin permissions before every change.";});
 $("check").addEventListener("click",()=>run("status"));$("revoke").addEventListener("click",()=>{if(confirm("Revoke this student's UPSC Gurukul access on website and Android app? Their account and study data will remain."))run("revoke");});$("restore").addEventListener("click",()=>{if(confirm("Restore this student's UPSC Gurukul access?"))run("restore");});
+$("loadAudit").addEventListener("click",async()=>{try{if(!user)throw Error("Administrator session unavailable.");const token=await user.getIdToken(true);const r=await fetch(API+"/api/admin/audit",{headers:{Authorization:"Bearer "+token}});const d=await r.json();if(!r.ok)throw Error(d.error||"Could not load audit log");const rows=d.events||[];$("audit").textContent=rows.length?rows.map(x=>[x.createdAt,x.action.toUpperCase(),x.targetUid,"by "+x.adminUid,x.reason].filter(Boolean).join(" · ")).join("\\n"):"No audit events recorded yet.";}catch(e){$("audit").textContent=e.message;$("audit").className="result error";}});
 </script></body></html>
