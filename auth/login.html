@@ -47,6 +47,7 @@
     .primary{border:0;background:#17191f;color:#fff;box-shadow:0 4px 12px #17191f18}
     .google{margin-top:11px;border:1px solid #dfe2e8;background:#fff;color:#252a32}
     .primary:hover,.google:hover{transform:translateY(-1px)}button:disabled{opacity:.55;cursor:wait}
+    .mfa-card{margin-top:18px;padding:16px;border:1px solid #dfe2e8;border-radius:14px;background:#fff}.mfa-card h3{margin:0 0 6px;font-size:16px}.mfa-card p{color:var(--muted);font-size:12px;line-height:1.5}.mfa-card input{letter-spacing:5px;text-align:center;font-size:20px;font-weight:750}.mfa-card button{margin-top:12px}
     .or{display:flex;align-items:center;gap:12px;margin:18px 0;color:#a0a5ae;font-size:10px}.or:before,.or:after{content:"";height:1px;flex:1;background:#e6e8ed}
     .links{display:flex;justify-content:space-between;gap:12px;margin-top:17px;font-size:11px}
     .back{display:inline-block;margin-top:28px;color:#7a818d;font-size:12px}
@@ -77,6 +78,13 @@
           <p class="error" id="error" role="alert" aria-live="polite"></p>
           <button class="primary" type="submit" id="submit">Sign in</button>
         </form>
+        <section class="mfa-card" id="mfaCard" hidden aria-live="polite">
+          <h3>Two-factor verification</h3>
+          <p id="mfaIntro">Enter the six-digit code from your authenticator app to finish signing in.</p>
+          <label class="field" for="mfaCode">Authenticator code</label>
+          <input class="text" id="mfaCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000">
+          <button class="primary" type="button" id="verifyMfa">Verify and continue</button>
+        </section>
         <div class="or" id="or">or continue with</div>
         <button class="google" type="button" id="google"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.8 6.1-15Z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.1c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3A20 20 0 0 0 24 44Z"/><path fill="#FBBC05" d="M12.6 27.6a12 12 0 0 1 0-7.2v-5.3H5.8a20 20 0 0 0 0 17.8l6.8-5.3Z"/><path fill="#EA4335" d="M24 12c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 6 29.5 4 24 4A20 20 0 0 0 5.8 15.1l6.8 5.3C14.2 15.6 18.7 12 24 12Z"/></svg>Continue with Google</button>
         <div class="links"><a href="#" id="forgot">Forgot password?</a><a href="/homeUPSChub.html">Back to Gurukul</a></div>
@@ -87,15 +95,40 @@
   </main>
   <script type="module">
     import {auth,watchUser,signInWithEmailAndPassword,createUserWithEmailAndPassword,updateProfile,GoogleAuthProvider,signInWithPopup,sendPasswordResetEmail} from "/auth/firebase-auth.js";
+    import {getMultiFactorResolver,TotpMultiFactorGenerator} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     const $=id=>document.getElementById(id);
-    let mode="login",busy=false;
+    let mode="login",busy=false,mfaResolver=null,mfaHint=null;
     const params=new URLSearchParams(location.search);
     const rawNext=params.get("next")||"/homeUPSChub.html";
     const next=rawNext.startsWith("/")&&!rawNext.startsWith("//")&&!rawNext.includes("\\")?rawNext:"/homeUPSChub.html";
     const showError=m=>{$("error").textContent=m||"";$("status").textContent="";};
+    function clearMfa(){mfaResolver=null;mfaHint=null;$("mfaCard").hidden=true;$("mfaCode").value="";}
+    function beginMfa(error){
+      const resolver=getMultiFactorResolver(auth,error);
+      const hints=resolver.hints.filter(h=>h.factorId===TotpMultiFactorGenerator.FACTOR_ID);
+      if(!hints.length)throw new Error("This account requires a second factor that this login page does not support. Contact the administrator.");
+      mfaResolver=resolver;mfaHint=hints[0];
+      $("mfaIntro").textContent="Enter the current six-digit code from your authenticator app"+(hints[0].displayName?" ("+hints[0].displayName+")":"")+".";
+      $("mfaCard").hidden=false;$("mfaCode").focus();
+      $("status").textContent="Your first sign-in factor was accepted. Complete the second factor to continue.";
+    }
+    async function finishMfa(){
+      if(busy||!mfaResolver||!mfaHint)return;
+      const code=$("mfaCode").value.replace(/\D/g,"");
+      if(!/^\d{6}$/.test(code))return showError("Enter the six-digit code from your authenticator app.");
+      busy=true;$("verifyMfa").disabled=true;showError("");
+      try{
+        const assertion=TotpMultiFactorGenerator.assertionForSignIn(mfaHint.uid,code);
+        await mfaResolver.resolveSignIn(assertion);
+        clearMfa();$("status").textContent="Two-factor verification successful. Redirecting…";
+      }catch(error){showError(error.code==="auth/invalid-verification-code"?"That code is incorrect or expired. Check your authenticator and try again.":error.message||"Two-factor verification failed.");}
+      finally{busy=false;$("verifyMfa").disabled=false;}
+    }
+    $("verifyMfa").addEventListener("click",finishMfa);
+    $("mfaCode").addEventListener("keydown",e=>{if(e.key==="Enter")finishMfa();});
     watchUser(user=>{if(user){$("status").textContent="Signed in as "+(user.email||user.displayName||"student")+". Redirecting…";setTimeout(()=>location.replace(next),450);}});
     function setMode(value){
-      mode=value;const signup=mode==="signup";
+      mode=value;clearMfa();const signup=mode==="signup";
       $("title").textContent=signup?"Create your account.":"Welcome back.";
       $("sub").textContent=signup?"One account for your learning journey across supported Gurukul pages.":"Sign in to continue your preparation.";
       $("nameWrap").hidden=!signup;$("consentWrap").hidden=false;$("tabLogin").setAttribute("aria-selected",String(!signup));$("tabSignup").setAttribute("aria-selected",String(signup));
@@ -116,13 +149,21 @@
           const credential=await createUserWithEmailAndPassword(auth,email,password);if(name)await updateProfile(credential.user,{displayName:name});
           try{localStorage.setItem("ug_consent_record",JSON.stringify({email,purposes:["account"],ts:Date.now(),v:1}));}catch(_){}
         }else await signInWithEmailAndPassword(auth,email,password);
-      }catch(error){showError(error.code?error.code+": "+error.message:error.message||"Authentication failed. Please try again.");}
+      }catch(error){
+        if(mode==="login"&&error.code==="auth/multi-factor-auth-required"){
+          try{beginMfa(error);}catch(mfaError){showError(mfaError.message);}
+        }else showError(error.code?error.code+": "+error.message:error.message||"Authentication failed. Please try again.");
+      }
       finally{busy=false;$("submit").disabled=false;}
     });
     $("google").addEventListener("click",async()=>{
       if(busy)return;showError("");if(!$("form").elements.consent.checked)return showError("Please tick the box to agree to the Privacy Notice and Terms before continuing.");busy=true;$("google").disabled=true;
       try{const provider=new GoogleAuthProvider();provider.setCustomParameters({prompt:"select_account"});await signInWithPopup(auth,provider);}
-      catch(error){showError(error.code?error.code+": "+error.message:error.message||"Google sign-in failed.");}
+      catch(error){
+        if(error.code==="auth/multi-factor-auth-required"){
+          try{beginMfa(error);}catch(mfaError){showError(mfaError.message);}
+        }else showError(error.code?error.code+": "+error.message:error.message||"Google sign-in failed.");
+      }
       finally{busy=false;$("google").disabled=false;}
     });
     $("forgot").addEventListener("click",async event=>{
